@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+# Rustでビルドした共有ライブラリ (cargo ndk の出力先)。
+app/src/main/jniLibs/

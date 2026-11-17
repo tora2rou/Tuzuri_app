@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Chihayaburu</string>
+    <string name="open_pdf">PDFを開く</string>
+    <string name="open">開く</string>
+    <string name="empty_message">PDFファイルを選んでください</string>
+    <string name="outline">目次</string>
+    <string name="go_to_page">ページへ移動</string>
+    <string name="page_number_hint">1〜%1$d</string>
+    <string name="page_indicator">%1$d / %2$d</string>
+    <string name="move">移動</string>
+    <string name="cancel">キャンセル</string>
+    <string name="open_failed">ファイルを開けませんでした</string>
+    <string name="link_not_openable">このリンクは開けません: %1$s</string>
+</resources>
