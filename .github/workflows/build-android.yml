@@ -1,0 +1,68 @@
+name: Build Android
+
+# Android版のAPKをビルドする。成果物(デバッグ署名のAPK)は、実行結果のArtifactsから取れる。
+on:
+  push:
+    branches: [Android]
+  workflow_dispatch:
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # 共有ライブラリを小さくする(デバッグ情報とシンボルを落とす)。
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_STRIP: "true"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Rustは rust-toolchain.toml のバージョンが自動で入る。Android向けの標準ライブラリを足す。
+      - name: Add Android targets
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      # NDKはrunnerに入っているもの(ANDROID_NDK_HOME)を使う。実機(arm64・arm)とエミュレータ(x86_64)向け。
+      - name: Build libpdf_android.so
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+            -o android/app/src/main/jniLibs \
+            build --release --locked -p pdf_android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Gradle wrapperは置いていないので、ここで決めたバージョンを入れて使う。
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Unit tests
+        run: gradle -p android testDebugUnitTest
+
+      - name: Build APK
+        run: gradle -p android assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chihayaburu-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
