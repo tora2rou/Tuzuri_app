@@ -8,6 +8,13 @@ fn open_valid_pdf() {
 }
 
 #[test]
+fn from_file_reads_an_already_open_file() {
+    let file = std::fs::File::open(FIXTURE).unwrap();
+    let doc = PdfDocument::from_file(file).unwrap();
+    assert_eq!(doc.page_count(), 2);
+}
+
+#[test]
 fn open_missing_file_is_io_error() {
     assert!(matches!(
         PdfDocument::open("/nonexistent.pdf"),

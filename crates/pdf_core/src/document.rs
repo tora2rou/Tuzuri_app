@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs,
+    io::Read,
     path::Path,
     sync::{Arc, OnceLock},
 };
@@ -34,13 +35,17 @@ impl AsRef<[u8]> for FileData {
     }
 }
 
-fn read_file(path: &Path) -> Result<Arc<FileData>, PdfError> {
-    let file = fs::File::open(path)?;
+/// 開いたファイルを読む。マップしたあとはファイルを閉じてよい(マップは残る)。
+fn read_file(mut file: fs::File) -> Result<Arc<FileData>, PdfError> {
     // SAFETY: 開いている間に他のプログラムがファイルを短くすると不正なアクセスになりうる。
     // PDFビューアとして許容している(Windowsでは、開いている間は上書きできない)。
     let data = match unsafe { memmap2::Mmap::map(&file) } {
         Ok(map) => FileData::Mapped(map),
-        Err(_) => FileData::Read(fs::read(path)?),
+        Err(_) => {
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            FileData::Read(bytes)
+        }
     };
     Ok(Arc::new(data))
 }
@@ -63,8 +68,12 @@ pub struct PdfDocument {
 
 impl PdfDocument {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PdfError> {
-        let pdf =
-            Pdf::new(read_file(path.as_ref())?).map_err(|e| PdfError::Load(format!("{e:?}")))?;
+        Self::from_file(fs::File::open(path)?)
+    }
+
+    /// 開いてあるファイルから読む。パスが無く、ファイル記述子だけ渡される環境(Androidなど)で使う。
+    pub fn from_file(file: fs::File) -> Result<Self, PdfError> {
+        let pdf = Pdf::new(read_file(file)?).map_err(|e| PdfError::Load(format!("{e:?}")))?;
         let page_count = pdf.pages().len();
         Ok(Self {
             pdf,
