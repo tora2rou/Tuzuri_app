@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pdf_core", "crates/pdf_viewer", "crates/pdf_view_app", "crates/typst_build", "crates/build_diag", "crates/latex_build", "crates/epub_build"]
+members = ["crates/pdf_core", "crates/pdf_viewer", "crates/pdf_view_app", "crates/typst_build", "crates/build_diag", "crates/latex_build", "crates/epub_build", "crates/pdf_android"]
 
 [workspace.package]
 version = "0.1.0"
