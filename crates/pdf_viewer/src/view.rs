@@ -119,6 +119,10 @@ pub struct PdfView {
     pub(crate) last_pointer: Option<Point<Pixels>>,
     /// リンクの読み込みを、すでにバックグラウンドで始めたページ。
     pub(crate) links_requested: HashSet<usize>,
+    /// QRコードの読み取りを始めたページ(待ち時間の間に画面から外れたら取り消す)。
+    pub(crate) qr_requested: HashSet<usize>,
+    /// 最後の描画で見えていたページ。
+    pub(crate) visible_pages: Range<usize>,
     /// 画面下部にしばらく出す短いお知らせ(リンクを開いたことなど)。
     pub(crate) notice: Option<SharedString>,
     pub(crate) notice_task: Option<Task<()>>,
@@ -171,6 +175,8 @@ impl PdfView {
             selecting: false,
             last_pointer: None,
             links_requested: HashSet::new(),
+            qr_requested: HashSet::new(),
+            visible_pages: 0..0,
             notice: None,
             notice_task: None,
             ocr_running: false,
@@ -227,6 +233,7 @@ impl PdfView {
         }
         self.outline_expanded.clear();
         self.links_requested.clear();
+        self.qr_requested.clear();
         self.selection = None;
         self.selecting = false;
         self.thumb_followed_page = None;
@@ -762,6 +769,7 @@ impl Render for PdfView {
         let key = self.images.key(scale, self.appearance);
         self.request_page_images(&visible, key, scale, now, window, cx);
         self.request_page_links(&visible, window, cx);
+        self.request_qr_links(&visible, window, cx);
         self.autoscroll_selection(window, cx);
 
         let content = self.render_pages(&layout, visible, &key);

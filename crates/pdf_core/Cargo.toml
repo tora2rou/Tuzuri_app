@@ -11,3 +11,4 @@ path = "src/lib.rs"
 hayro.workspace = true
 thiserror.workspace = true
 memmap2.workspace = true
+rqrr.workspace = true

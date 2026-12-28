@@ -14,7 +14,7 @@ use hayro::{
 
 use crate::{
     Link, OutlineItem, PageText, PdfError, RenderedPage, dest::page_index_by_id, links::read_links,
-    ocr, outline::read_outline, text::extract_text,
+    ocr, outline::read_outline, qr, text::extract_text,
 };
 
 /// PDFファイルの中身。メモリマップで読み、必要なページだけをOSに読み込ませる
@@ -59,6 +59,8 @@ pub struct PdfDocument {
     ocr_texts: Vec<OnceLock<PageText>>,
     /// OCRした文字から作り直したリンク。あれば`links`より優先して使う。
     ocr_links: Vec<OnceLock<Vec<Link>>>,
+    /// ページごとの、QRコードのリンク。描画が要って重いので、`links`とは別に読む。
+    qr_links: Vec<OnceLock<Vec<Link>>>,
 }
 
 impl PdfDocument {
@@ -82,6 +84,7 @@ impl PdfDocument {
             texts: (0..page_count).map(|_| OnceLock::new()).collect(),
             ocr_texts: (0..page_count).map(|_| OnceLock::new()).collect(),
             ocr_links: (0..page_count).map(|_| OnceLock::new()).collect(),
+            qr_links: (0..page_count).map(|_| OnceLock::new()).collect(),
         })
     }
 
@@ -148,6 +151,26 @@ impl PdfDocument {
             .get()
             .or_else(|| self.links.get(index)?.get())
             .map(Vec::as_slice)
+    }
+
+    /// ページ`index`に描かれた、URLのQRコード。初回だけ、ページを描画して探す(重いことがある)。
+    /// 描画した画像は保持しない。
+    pub fn page_qr_links(&self, index: usize) -> Result<&[Link], PdfError> {
+        let cell = self.qr_links.get(index).ok_or(PdfError::PageOutOfRange {
+            index,
+            count: self.qr_links.len(),
+        })?;
+        if let Some(done) = cell.get() {
+            return Ok(done);
+        }
+        let scale = qr::render_scale(self.page_size(index)?);
+        let image = self.rasterize(index, scale)?;
+        Ok(cell.get_or_init(|| qr::detect_qr_links(&image, scale)))
+    }
+
+    /// ページ`index`のQRコードを探し終えていれば、その結果を返す。まだなら`None`で、待たずに戻る。
+    pub fn page_qr_links_if_ready(&self, index: usize) -> Option<&[Link]> {
+        self.qr_links.get(index)?.get().map(Vec::as_slice)
     }
 
     /// ページ`index`の文字が取り出し済みならそれを返す。未取り出しなら`None`で、待たずに戻る

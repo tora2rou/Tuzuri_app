@@ -1,5 +1,7 @@
 //! ページ上のリンクのホバー表示とクリックによる移動。
 
+use std::{sync::Arc, time::Duration};
+
 use gpui::{AppContext as _, Context, MouseUpEvent, Pixels, Point, Window};
 use pdf_core::LinkTarget;
 
@@ -7,6 +9,10 @@ use crate::{
     link_hit::{is_click, link_at, openable_uri},
     view::{PdfView, PdfViewEvent, Tool},
 };
+
+/// ページが見えてから、QRコードを探し始めるまでの待ち時間。探すにはページの描画が要るので、
+/// スクロールで通り過ぎるページや、入力のたびに差し替わるプレビューでは探さない。
+const QR_DELAY: Duration = Duration::from_millis(300);
 
 impl PdfView {
     /// 見えているページのリンク(注釈と、文字の中のURL)を、バックグラウンドで先に読み込んでおく。
@@ -32,6 +38,48 @@ impl PdfView {
             .detach();
         }
     }
+
+    /// 見えているページのQRコードを、少し待ってからバックグラウンドで探す。待っている間に
+    /// 画面から外れるか、文書が差し替わったら探さない。
+    pub(crate) fn request_qr_links(
+        &mut self,
+        visible: &std::ops::Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.visible_pages = visible.clone();
+        for index in visible.clone() {
+            if !self.qr_requested.insert(index) {
+                continue;
+            }
+            let document = self.document.clone();
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(QR_DELAY).await;
+                let wanted = this.update(cx, |this, _| {
+                    if !Arc::ptr_eq(&this.document, &document) {
+                        return false;
+                    }
+                    let visible = this.visible_pages.contains(&index);
+                    if !visible {
+                        // 次に見えたときに、もう一度始める。
+                        this.qr_requested.remove(&index);
+                    }
+                    visible
+                });
+                if !matches!(wanted, Ok(true)) {
+                    return;
+                }
+                cx.background_spawn(async move {
+                    if let Err(error) = document.page_qr_links(index) {
+                        log::debug!("could not look for QR codes on page {}: {error}", index + 1);
+                    }
+                })
+                .await;
+            })
+            .detach();
+        }
+    }
+
     /// ウィンドウ上の位置`position`が指す、ページ番号と、回転前のページ上の位置(ポイント、左上が原点)。
     /// ページの外なら`None`。
     pub(crate) fn page_point_at(
@@ -65,8 +113,15 @@ impl PdfView {
     ) -> Option<LinkTarget> {
         let (page, x, y) = self.page_point_at(position, window)?;
         // まだバックグラウンドで読み込み中のページは、リンクなしとして扱う(待たない)。
-        let links = self.document.page_links_if_ready(page)?;
-        link_at(links, x, y).map(|link| link.target.clone())
+        // PDFに書かれたリンクを、QRコードから読み取ったものより優先する。
+        [
+            self.document.page_links_if_ready(page),
+            self.document.page_qr_links_if_ready(page),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|links| link_at(links, x, y))
+        .map(|link| link.target.clone())
     }
 
     /// マウスの移動に合わせて、リンク上かどうか(カーソルの形)を更新する。ドラッグ中は何もしない。
@@ -372,6 +427,52 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(ready, [true, true, true]);
+    }
+
+    /// QRコードは、ページがしばらく見えていると読み取られ、クリックでURLを開ける。
+    #[gpui::test]
+    fn clicking_a_qr_code_opens_its_url(cx: &mut TestAppContext) {
+        let (view, cx) = open_view_of(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../pdf_core/tests/fixtures/with_qr.pdf"
+            ),
+            cx,
+            1.0,
+        );
+        assert!(view.read_with(cx, |this, _| {
+            this.document.page_qr_links_if_ready(0).is_none()
+        }));
+        cx.executor().advance_clock(QR_DELAY * 2);
+        cx.run_until_parked();
+
+        let at = view.update_in(cx, |this, window, _| {
+            let rect = this.document.page_qr_links_if_ready(0).unwrap()[0].rect;
+            let (viewport_width, _) = this.viewport_size(window);
+            let page = this.layout(viewport_width).pages[0];
+            let bounds = this.scroll_handle.bounds();
+            point(
+                bounds.origin.x + px(page.left + rect.x + rect.width / 2.0),
+                bounds.origin.y + px(page.top + rect.y + rect.height / 2.0),
+            )
+        });
+        cx.simulate_click(at, Modifiers::none());
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://example.com/qr?from=pdf")
+        );
+    }
+
+    /// 待ち時間の間に画面から外れたページは調べず、次に見えたときに調べ直せる。
+    #[gpui::test]
+    fn pages_scrolled_past_are_not_searched_for_qr_codes(cx: &mut TestAppContext) {
+        let (view, cx) = open_view(cx, 1.0);
+        view.update(cx, |this, _| this.visible_pages = 0..0);
+        cx.executor().advance_clock(QR_DELAY * 2);
+        view.read_with(cx, |this, _| {
+            assert!(this.document.page_qr_links_if_ready(0).is_none());
+            assert!(!this.qr_requested.contains(&0));
+        });
     }
 
     /// 注釈の無い、文字だけのURLも、クリックで開ける(ブラウザのPDFビューアと同じ)。

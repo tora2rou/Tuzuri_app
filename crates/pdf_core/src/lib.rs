@@ -7,6 +7,7 @@ mod linkify;
 mod links;
 mod ocr;
 mod outline;
+mod qr;
 mod render;
 mod selection;
 mod text;
