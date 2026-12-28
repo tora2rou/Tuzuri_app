@@ -30,6 +30,10 @@ cargo build --release -p zed
 # ウィンドウを出さずにPDFへ書き出す (省略すると隣に doc.pdf。エラーなら終了コード1)
 tuzuri export doc.typ [-o out.pdf] [--format pdf]
 
+# 画像をPDFにする (1つを1ページに。複数なら、並べた順に1つのPDFにまとめる)
+tuzuri export photo.png
+tuzuri export a.png b.jpg -o out.pdf
+
 # Chihayaburu単体のビューア
 cargo run --release -p pdf_view_app -- path/to/file.pdf
 ```
@@ -48,6 +52,10 @@ Linuxで必要なパッケージは `script/linux` (Zedのスクリプト) で�
   見出しはアウトラインにも出る。
 - 書き出し: エディタ右上の下向き矢印のアイコン、またはコマンドパレットの `typst: export pdf` で、編集中(未保存を含む)の内容を
   メインのファイルの隣にPDFで書き出す。終わると通知が出て、「Open」でTuzuriの中に開ける。失敗しても前のPDFは残る。
+- 画像のPDF変換: 画像を開いたときの右上の下向き矢印のアイコンか、ファイル一覧の右クリックの「Export as PDF」
+  (複数選ぶと、一覧の順に1つのPDFにまとめる)。最初の画像の隣に、その名前で書き出す。同じ名前のPDFがあれば、置き換えるか確認する。
+- PDFの中のQRコード (URLのもの) は、クリックで開ける。ページが表示されて少し経つと読み取られる。
+- 長い行は、既定で画面の端で折り返す。やめるときは、設定で `"soft_wrap": "none"` にする。
 - コンパイラは、ファイルごとに1つをプレビューとデバッグパネルで共有する。PDFはプレビューを開いている間だけ作る。
 - 設定とデータは普通のZedと分けている (Linuxは `~/.config/tuzuri` など)。
 - アプリID (`dev.zed.Zed` など) と配布用スクリプト (`script/bundle-*`) はZedのまま。

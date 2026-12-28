@@ -33,10 +33,11 @@ TuzuriはChihayaburuの部品をそのまま使う。Chihayaburuの部品はZed�
 
 | crate | 役割 | 依存するUI | 規模 |
 |---|---|---|---|
-| `pdf_core` | PDFの読み込み・ラスタライズ・文字の取り出し・リンク・目次・OCR | なし | 約2,100行 |
+| `pdf_core` | PDFの読み込み・ラスタライズ・文字の取り出し・リンク・QRコード・目次・OCR | なし | 約2,100行 |
 | `pdf_viewer` | PDFを表示するビュー (`PdfView`)。スクロール・ズーム・選択・サイドバー・ツールバー | GPUI | 約5,400行 |
 | `pdf_view_app` | Chihayaburuの単体アプリ (ウィンドウ・タブ・タイトルバー・最近のファイル・自動再読み込み・Typstのタブ) | GPUI | 約2,600行 |
 | `typst_build` | Typstのコンパイル、編集中の内容でのコンパイル (Session)、エラーの位置、書き出し (`tuzuri export`) | なし | 約1,100行 |
+| `image_pdf` | 画像ファイルをPDFにする (1つの画像を1ページに)。安全なファイルの書き込み | なし | 約400行 |
 | `pdf_tab` | Tuzuriで `.pdf` をタブとして開く | Zed | 約190行 |
 | `typst_ui` | TuzuriのTypst機能 (共有の文書・プレビュー・デバッグパネル・波線・書き出し) | Zed | 約1,700行 |
 
@@ -91,6 +92,7 @@ tinymist (Typstの言語サーバー) は使わない。別のプロセスで自
 - ページごとの文字・リンク・OCRの結果は、**初めて必要になったときに読み** (`OnceLock`)、その後は持ち続ける。
 - 描画 (`render`) はキャッシュしない。画像は表示側 (`pdf_viewer`) だけが持つ (以前は文書側と二重に持っていて、155ページの資料で800MB近く使っていた)。
 - リンク: 注釈 (`/Link`) と、文字の中のURLらしい部分 (`linkify`)。外部のURIは、安全なスキームだけを開く。
+- QRコード (`qr.rs`): ページを約150dpi (最大400万画素) で描画し、URLのQRコードをリンクにする。描画が要るので、他のリンクとは別に、ページが0.3秒見えていたときだけバックグラウンドで読む。画像は残さない。
 - OCR: ページを300dpi相当で描画し、Tesseractに標準入力で渡してTSVを受け取る。結果はメモリ上にだけ持つ。
 
 ### pdf_viewer
@@ -113,9 +115,9 @@ tinymist (Typstの言語サーバー) は使わない。別のプロセスで自
 - Chihayaburuのcrateは、Zedのワークスペースに加えた。gpuiは同じリポジトリのものを使う。
 - Zedのコードへの変更は最小にしている。主なもの:
   - 名前: 表示名・メニュー・設定とデータのフォルダ (`~/.config/tuzuri` など)・実行ファイル名 (`tuzuri`)。アプリID (`dev.zed.Zed-Dev`) とチャンネル (dev) はZedのまま。
-  - 既定の設定: テレメトリを切る、拡張機能を自動で入れない (WebAssemblyの実行環境で約30MB増えるため)。
+  - 既定の設定: 長い行を画面の端で折り返す (`soft_wrap`)、テレメトリを切る、拡張機能を自動で入れない (WebAssemblyの実行環境で約30MB増えるため)。
   - 起動処理: `pdf_tab`・`typst_ui` の登録、デバッグパネルの読み込み、`tuzuri export` の入口。
-  - キーマップ (Linux・Windows・macOS)、エディタのツールバーのボタン。
+  - キーマップ (Linux・Windows・macOS)、エディタのツールバーのボタン、画像ビューアとファイル一覧からの画像のPDF変換。
 - 配布ビルドでは `ZED_UPDATE_EXPLANATION` を付けて自動更新を止める (本家のZedで上書きされないように)。
 
 ### PDFのタブ (`pdf_tab`)
@@ -168,7 +170,7 @@ tinymist (Typstの言語サーバー) は使わない。別のプロセスで自
 ```
 
 ### コマンドライン
-`tuzuri export <入力.typ> [-o <出力>] [--format pdf]`: 最初の引数が `export` なら、Zedの引数の解釈より前に処理して終わる。GUIもZedの設定も読み込まない。エラーは `file:line:column: error: message` で出し、終了コードは成功0・文書のエラー1・引数の誤り2。Windowsでは、起動した端末に `AttachConsole` して出力する。
+`tuzuri export <入力.typ> [-o <出力>] [--format pdf]` または `tuzuri export <画像>... [-o <出力>]`: 最初の引数が `export` なら、Zedの引数の解釈より前に処理して終わる。GUIもZedの設定も読み込まない。エラーは `file:line:column: error: message` で出し、終了コードは成功0・文書のエラー1・引数の誤り2。Windowsでは、起動した端末に `AttachConsole` して出力する。
 
 ## メモリの方針
 測ってから決めた。メモリは、**アプリだけが持つ分 (RssAnon)** と、OSが捨てて読み直せる**ファイルの分 (RssFile)** を分けて測る。
