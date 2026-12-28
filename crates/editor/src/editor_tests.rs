@@ -4030,7 +4030,9 @@ async fn test_autoscroll_relative(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn test_autoscroll_horizontally_long_selection_tracks_cursor(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    init_test(cx, |settings| {
+        settings.defaults.soft_wrap = Some(language_settings::SoftWrap::None);
+    });
     let mut cx = EditorTestContext::new(cx).await;
 
     let window = cx.window;
@@ -4075,7 +4077,9 @@ async fn test_autoscroll_horizontally_long_selection_tracks_cursor(cx: &mut Test
 
 #[gpui::test]
 async fn test_autoscroll_horizontally_padded_span_boundary_still_scrolls(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    init_test(cx, |settings| {
+        settings.defaults.soft_wrap = Some(language_settings::SoftWrap::None);
+    });
     let mut cx = EditorTestContext::new(cx).await;
     let window = cx.window;
 
@@ -4122,7 +4126,9 @@ async fn test_autoscroll_horizontally_padded_span_boundary_still_scrolls(cx: &mu
 
 #[gpui::test]
 async fn test_autoscroll_horizontally_fitting_selection_reveals_full_span(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    init_test(cx, |settings| {
+        settings.defaults.soft_wrap = Some(language_settings::SoftWrap::None);
+    });
     let mut cx = EditorTestContext::new(cx).await;
     let window = cx.window;
 
@@ -4234,7 +4240,9 @@ async fn test_exclude_overscroll_margin_clamps_scroll_position(cx: &mut TestAppC
 
 #[gpui::test]
 async fn test_move_page_up_page_down(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    init_test(cx, |settings| {
+        settings.defaults.soft_wrap = Some(language_settings::SoftWrap::None);
+    });
     let mut cx = EditorTestContext::new(cx).await;
 
     let line_height = cx.update_editor(|editor, window, cx| {
@@ -27307,7 +27315,9 @@ async fn test_copy_highlight_json_single_line(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn test_following(cx: &mut TestAppContext) {
-    init_test(cx, |_| {});
+    init_test(cx, |settings| {
+        settings.defaults.soft_wrap = Some(language_settings::SoftWrap::None);
+    });
 
     let fs = FakeFs::new(cx.executor());
     let project = Project::test(fs, ["/file.rs".as_ref()], cx).await;

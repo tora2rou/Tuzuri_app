@@ -4532,7 +4532,7 @@ Positive integer values
 
 - Description: Whether or not to automatically wrap lines of text to fit editor / preferred width.
 - Setting: `soft_wrap`
-- Default: `none`
+- Default: `editor_width`
 
 **Options**
 

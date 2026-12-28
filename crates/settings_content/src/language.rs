@@ -575,7 +575,7 @@ pub struct LanguageSettingsContent {
     pub hard_tabs: Option<bool>,
     /// How to soft-wrap long lines of text.
     ///
-    /// Default: none
+    /// Default: editor_width
     pub soft_wrap: Option<SoftWrap>,
     /// How to indent soft-wrapped continuation lines.
     ///

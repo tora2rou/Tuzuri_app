@@ -3271,6 +3271,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn test_soft_wrap_is_enabled_by_default() {
+        let defaults: Value = crate::parse_json_with_comments(default_settings().as_ref())
+            .expect("default settings should parse");
+        assert_eq!(
+            defaults.pointer("/soft_wrap"),
+            Some(&Value::from("editor_width"))
+        );
+    }
+
     #[gpui::test]
     fn test_lsp_settings_schema_generation(cx: &mut App) {
         SettingsStore::test(cx);
