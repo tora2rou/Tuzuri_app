@@ -1,3 +1,4 @@
+mod export_pdf;
 mod image_info;
 mod image_viewer_settings;
 
@@ -33,6 +34,7 @@ use workspace::{
     item::{HighlightedText, Item, ItemHandle, ProjectItem, SerializableItem, TabContentParams},
 };
 
+pub use crate::export_pdf::{can_export, export_images};
 pub use crate::image_info::*;
 pub use crate::image_viewer_settings::*;
 
@@ -48,7 +50,9 @@ actions!(
         /// Fit the image to view.
         FitToView,
         /// Zoom to actual size (100%).
-        ZoomToActualSize
+        ZoomToActualSize,
+        /// Write the image out as a PDF next to it.
+        ExportPdf,
     ]
 );
 
@@ -938,6 +942,12 @@ impl Render for ImageViewToolbarControls {
         let Some(image_view) = self.image_view.as_ref().and_then(|v| v.upgrade()) else {
             return div().into_any_element();
         };
+        let can_export_pdf = image_view
+            .read(cx)
+            .image_item
+            .read(cx)
+            .abs_path(cx)
+            .is_some_and(|path| can_export(&path));
 
         h_flex()
             .gap_1()
@@ -1048,6 +1058,16 @@ impl Render for ImageViewToolbarControls {
                         }
                     }),
             )
+            .when(can_export_pdf, |toolbar| {
+                toolbar.child(
+                    IconButton::new("export-pdf", IconName::Download)
+                        .icon_size(IconSize::Small)
+                        .tooltip(|_window, cx| Tooltip::for_action("Export PDF", &ExportPdf, cx))
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(ExportPdf), cx);
+                        }),
+                )
+            })
             .into_any_element()
     }
 }
@@ -1082,6 +1102,8 @@ impl ToolbarItemView for ImageViewToolbarControls {
 pub fn init(cx: &mut App) {
     workspace::register_project_item::<ImageView>(cx);
     workspace::register_serializable_item::<ImageView>(cx);
+    cx.observe_new(|workspace: &mut Workspace, _window, _cx| export_pdf::register(workspace))
+        .detach();
 }
 
 #[cfg(test)]

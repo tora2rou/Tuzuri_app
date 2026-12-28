@@ -25,8 +25,9 @@ use typst_pdf::PdfOptions;
 
 pub use export::{
     EXPORT_USAGE, ExportArgs, Exported, Format, export, format_diagnostic, parse_export_args,
-    run_export_command, write_atomically,
+    run_export_command,
 };
+pub use image_pdf::write_atomically;
 use world::FileWorld;
 
 /// エラーまたは警告1件。

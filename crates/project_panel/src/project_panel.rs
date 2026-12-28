@@ -452,6 +452,8 @@ actions!(
         OpenContextMenu,
         /// Opens an SVG preview for the selected file.
         OpenSvgPreview,
+        /// Writes the selected images out as one PDF, a page for each.
+        ExportImagesToPdf,
     ]
 );
 
@@ -1154,6 +1156,7 @@ impl ProjectPanel {
             let is_markdown =
                 !is_dir && MarkdownPreviewView::is_markdown_path(file_name, project.languages());
             let is_svg = !is_dir && SvgPreviewView::is_svg_path(file_name);
+            let can_export_images = self.images_to_export(cx).is_some();
 
             let settings = ProjectPanelSettings::get_global(cx);
             let visible_worktrees_count = project.visible_worktrees(cx).count();
@@ -1210,6 +1213,9 @@ impl ProjectPanel {
                             })
                             .when(is_svg, |menu| {
                                 menu.action("Open SVG Preview", Box::new(OpenSvgPreview))
+                            })
+                            .when(can_export_images, |menu| {
+                                menu.action("Export as PDF", Box::new(ExportImagesToPdf))
                             })
                             .when(is_dir, |menu| {
                                 menu.separator()
@@ -2035,6 +2041,49 @@ impl ProjectPanel {
             .update(cx, |workspace, cx| {
                 SvgPreviewView::open_for_project_path(project_path, workspace, window, cx)
             })
+            .ok();
+    }
+
+    /// The selected files in the order they are listed, if all of them are local images that can be
+    /// turned into a PDF.
+    fn images_to_export(&self, cx: &App) -> Option<Vec<PathBuf>> {
+        let project = self.project.read(cx);
+        if !project.is_local() {
+            return None;
+        }
+        let selected = self.effective_entries();
+        let mut images = Vec::with_capacity(selected.len());
+        for visible in &self.state.visible_entries {
+            let worktree_id = visible.worktree_id;
+            let worktree = project.worktree_for_id(worktree_id, cx)?.read(cx);
+            for entry in &visible.entries {
+                let selection = SelectedEntry {
+                    worktree_id,
+                    entry_id: entry.id,
+                };
+                if selected.contains(&selection) {
+                    let path = worktree.absolutize(&entry.path);
+                    if !entry.is_file() || !image_viewer::can_export(&path) {
+                        return None;
+                    }
+                    images.push(path);
+                }
+            }
+        }
+        (!images.is_empty() && images.len() == selected.len()).then_some(images)
+    }
+
+    fn export_images_to_pdf(
+        &mut self,
+        _: &ExportImagesToPdf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(images) = self.images_to_export(cx) else {
+            return;
+        };
+        self.workspace
+            .update(cx, |_, cx| image_viewer::export_images(images, window, cx))
             .ok();
     }
 
@@ -7638,6 +7687,7 @@ impl Render for ProjectPanel {
                 .on_action(cx.listener(Self::open_split_horizontal))
                 .on_action(cx.listener(Self::open_markdown_preview))
                 .on_action(cx.listener(Self::open_svg_preview))
+                .on_action(cx.listener(Self::export_images_to_pdf))
                 .on_action(cx.listener(Self::confirm))
                 .on_action(cx.listener(Self::cancel))
                 .on_action(cx.listener(Self::copy_path))

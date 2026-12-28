@@ -9350,6 +9350,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "image_pdf"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "krilla",
+ "pdf_core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "image_viewer"
 version = "0.1.0"
 dependencies = [
@@ -9359,6 +9369,7 @@ dependencies = [
  "file_icons",
  "fs",
  "gpui",
+ "image_pdf",
  "language",
  "log",
  "menu",
@@ -14901,6 +14912,7 @@ dependencies = [
  "git_ui",
  "git_ui_core",
  "gpui",
+ "image_viewer",
  "itertools 0.14.0",
  "language",
  "log",
@@ -20674,6 +20686,7 @@ name = "typst_build"
 version = "0.1.0"
 dependencies = [
  "comemo",
+ "image_pdf",
  "memmap2",
  "typst",
  "typst-ide",
