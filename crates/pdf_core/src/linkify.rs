@@ -15,6 +15,18 @@ fn is_url_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=%".contains(c)
 }
 
+/// `text`全体が、リンクとして開く種類のURLか(QRコードの中身の判定に使う)。
+pub(crate) fn is_openable_url(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    text.chars().count() <= MAX_URL_CHARS
+        && !text.chars().any(|c| c.is_whitespace() || c.is_control())
+        && SCHEMES.iter().any(|scheme| {
+            lower
+                .strip_prefix(scheme)
+                .is_some_and(|rest| !rest.is_empty())
+        })
+}
+
 /// URLの末尾から取り除く句読点。文中でURLのすぐ後ろに付きやすい。
 fn is_trailing_punctuation(c: char) -> bool {
     ".,;:!?'\"".contains(c)
@@ -239,6 +251,23 @@ mod tests {
         assert_eq!(url("ftp://example.com"), None);
         assert_eq!(url("mailto:"), None);
         assert_eq!(url(""), None);
+    }
+
+    #[test]
+    fn only_whole_urls_are_openable() {
+        for url in ["https://a.jp/x", "HTTP://A.JP", "mailto:me@a.jp"] {
+            assert!(is_openable_url(url), "{url}");
+        }
+        for other in [
+            "",
+            "https://",
+            "hello",
+            "see https://a.jp",
+            "https://a.jp/a b",
+            "javascript:x",
+        ] {
+            assert!(!is_openable_url(other), "{other}");
+        }
     }
 
     fn chars(words: &[(&str, Gap)]) -> PageText {

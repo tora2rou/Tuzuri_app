@@ -228,7 +228,7 @@ TBD: Centered layout related settings
   "redact_private_values": false,
 
   // Soft-wrap and rulers
-  "soft_wrap": "none",          // none, editor_width, preferred_line_length, bounded
+  "soft_wrap": "editor_width",  // none, editor_width, preferred_line_length, bounded
   "preferred_line_length": 80,  // Column to soft-wrap
   "show_wrap_guides": true,     // Show/hide wrap guides (vertical rulers)
   "wrap_guides": [],            // Where to position wrap_guides (character counts)

@@ -1,11 +1,10 @@
 //! 文書の書き出し。`tuzuri export`(ウィンドウを出さないコマンド)と、アプリの中の書き出しの両方で使う。
 
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
 
-use crate::{Diagnostic, Failure, Level, compile_file, pdf_path_for};
+use image_pdf::{images_to_pdf, is_supported_image, write_atomically};
+
+use crate::{Compiled, Diagnostic, Failure, Level, compile_file, pdf_path_for};
 
 /// 書き出す形式。今はPDFだけ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +24,8 @@ impl Format {
 /// `tuzuri export`の引数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportArgs {
-    pub input: PathBuf,
+    /// 書き出すファイル。Typstの文書1つか、画像1つ以上(この順にページになる)。
+    pub inputs: Vec<PathBuf>,
     /// 省略したら、入力と同じフォルダに拡張子を変えて書く。
     pub output: Option<PathBuf>,
     pub format: Format,
@@ -36,13 +36,17 @@ impl ExportArgs {
     pub fn output_path(&self) -> PathBuf {
         match (&self.output, self.format) {
             (Some(output), _) => output.clone(),
-            (None, Format::Pdf) => pdf_path_for(&self.input),
+            (None, Format::Pdf) => pdf_path_for(&self.inputs[0]),
         }
     }
 }
 
 pub const EXPORT_USAGE: &str = "\
 使い方: tuzuri export <入力.typ> [-o <出力>] [--format pdf]
+       tuzuri export <画像> [-o <出力>]
+       tuzuri export <画像> <画像>... -o <出力>
+
+画像 (PNG・JPEG・WebPなど) は、1つを1ページにします。複数なら、並べた順に1つのPDFにまとめます。
 
   -o, --output <出力>   書き出すファイル (省略すると、入力の拡張子を .pdf にしたもの)
   -f, --format <形式>   書き出す形式 (今は pdf だけ)
@@ -52,7 +56,7 @@ pub const EXPORT_USAGE: &str = "\
 pub fn parse_export_args(
     args: impl IntoIterator<Item = String>,
 ) -> Result<Option<ExportArgs>, String> {
-    let mut input = None;
+    let mut inputs = Vec::new();
     let mut output = None;
     let mut format = Format::Pdf;
     let mut args = args.into_iter();
@@ -72,13 +76,31 @@ pub fn parse_export_args(
             _ if arg.starts_with('-') && arg != "-" => {
                 return Err(format!("知らないオプションです: {arg}"));
             }
-            _ if input.is_none() => input = Some(PathBuf::from(arg)),
-            _ => return Err(format!("入力のファイルは1つだけ指定してください: {arg}")),
+            _ => inputs.push(PathBuf::from(arg)),
         }
     }
-    let input = input.ok_or("入力のファイルを指定してください")?;
+    if inputs.is_empty() {
+        return Err("入力のファイルを指定してください".to_string());
+    }
+    if inputs.len() > 1 {
+        if let Some(other) = inputs.iter().find(|input| !is_supported_image(input)) {
+            return Err(format!(
+                "複数指定できるのは画像だけです: {}",
+                other.display()
+            ));
+        }
+        if output.is_none() {
+            return Err("画像を複数指定するときは、-o で出力を指定してください".to_string());
+        }
+    }
+    if let Some(output) = output.as_ref().filter(|output| inputs.contains(output)) {
+        return Err(format!(
+            "出力が入力と同じファイルです: {}",
+            output.display()
+        ));
+    }
     Ok(Some(ExportArgs {
-        input,
+        inputs,
         output,
         format,
     }))
@@ -96,7 +118,11 @@ pub fn export(args: &ExportArgs) -> Result<Exported, Failure> {
     let output = args.output_path();
     match args.format {
         Format::Pdf => {
-            let compiled = compile_file(&args.input)?;
+            let compiled = if is_supported_image(&args.inputs[0]) {
+                compile_images(&args.inputs)?
+            } else {
+                compile_file(&args.inputs[0])?
+            };
             write_atomically(&output, &compiled.pdf).map_err(|error| Failure {
                 errors: vec![Diagnostic::error(format!(
                     "{} に書き込めません: {error}",
@@ -113,21 +139,20 @@ pub fn export(args: &ExportArgs) -> Result<Exported, Failure> {
     }
 }
 
-/// `path`に`bytes`を書く。同じフォルダの一時ファイルに書いてから名前を変えるので、失敗しても
-/// 書きかけのファイルは残らず、前の内容のまま(ビューアで開いていても壊れたものを見せない)。
-pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "ファイル名がありません"))?;
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(file_name);
-    temp_name.push(format!(".{}.tmp", std::process::id()));
-    let temp = path.with_file_name(temp_name);
-    let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, path));
-    if result.is_err() {
-        fs::remove_file(&temp).ok();
+fn compile_images(images: &[PathBuf]) -> Result<Compiled, Failure> {
+    let dependencies = images.to_vec();
+    match images_to_pdf(images) {
+        Ok(pdf) => Ok(Compiled {
+            pdf,
+            warnings: Vec::new(),
+            dependencies,
+        }),
+        Err(error) => Err(Failure {
+            errors: vec![Diagnostic::error(error.to_string())],
+            warnings: Vec::new(),
+            dependencies,
+        }),
     }
-    result
 }
 
 /// エラー・警告を、端末に出す形にする (`file:line:column: error: message` とヒント)。
@@ -184,6 +209,8 @@ pub fn run_export_command(args: impl IntoIterator<Item = String>) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::Path};
+
     use super::*;
 
     fn parse(args: &[&str]) -> Result<Option<ExportArgs>, String> {
@@ -193,7 +220,7 @@ mod tests {
     #[test]
     fn arguments_are_parsed() {
         let args = parse(&["doc.typ"]).unwrap().unwrap();
-        assert_eq!(args.input, Path::new("doc.typ"));
+        assert_eq!(args.inputs, [Path::new("doc.typ")]);
         assert_eq!(args.output_path(), Path::new("doc.pdf"));
 
         for options in [
@@ -212,7 +239,16 @@ mod tests {
     #[test]
     fn bad_arguments_are_explained() {
         assert!(parse(&[]).unwrap_err().contains("入力"));
-        assert!(parse(&["a.typ", "b.typ"]).unwrap_err().contains("1つだけ"));
+        for inputs in [["a.typ", "b.typ"], ["a.png", "b.typ"]] {
+            let error = parse(&[inputs[0], inputs[1], "-o", "out.pdf"]).unwrap_err();
+            assert!(error.contains("画像だけ"), "{error}");
+        }
+        assert!(parse(&["a.png", "b.png"]).unwrap_err().contains("-o"));
+        assert!(
+            parse(&["a.png", "-o", "a.png"])
+                .unwrap_err()
+                .contains("同じファイル")
+        );
         assert!(
             parse(&["a.typ", "-o"])
                 .unwrap_err()
@@ -248,6 +284,38 @@ mod tests {
         assert!(fs::read(&exported.output).unwrap().starts_with(b"%PDF-"));
     }
 
+    /// 1x1の画像(PPM)。
+    const PIXEL: &str = "P3\n1 1\n255\n255 0 0\n";
+
+    #[test]
+    fn images_are_exported_as_one_pdf() {
+        let dir = temp_dir("images");
+        let (a, b) = (dir.join("a.ppm"), dir.join("b.ppm"));
+        fs::write(&a, PIXEL).unwrap();
+        fs::write(&b, PIXEL).unwrap();
+        let (a, b) = (a.to_str().unwrap(), b.to_str().unwrap());
+
+        let single = export(&parse(&[a]).unwrap().unwrap()).unwrap();
+        assert_eq!(single.output, dir.join("a.pdf"));
+        assert!(fs::read(&single.output).unwrap().starts_with(b"%PDF-"));
+
+        let output = dir.join("both.pdf");
+        let args = parse(&[a, b, "-o", output.to_str().unwrap()]);
+        let both = export(&args.unwrap().unwrap()).unwrap();
+        assert_eq!(both.output, output);
+        assert!(output.is_file());
+    }
+
+    #[test]
+    fn a_broken_image_is_reported() {
+        let path = temp_dir("broken_image").join("bad.png");
+        fs::write(&path, "nope").unwrap();
+        let args = parse(&[path.to_str().unwrap()]).unwrap().unwrap();
+        let failure = export(&args).unwrap_err();
+        assert!(failure.errors[0].message.contains("bad.png"));
+        assert!(!path.with_extension("pdf").exists());
+    }
+
     #[test]
     fn a_broken_document_keeps_the_previous_output() {
         let dir = temp_dir("broken");
@@ -256,29 +324,13 @@ mod tests {
         fs::write(&output, b"previous").unwrap();
         fs::write(&input, "#unknown()").unwrap();
         let args = ExportArgs {
-            input,
+            inputs: vec![input],
             output: Some(output.clone()),
             format: Format::Pdf,
         };
         let failure = export(&args).unwrap_err();
         assert_eq!(failure.errors[0].line, Some(1));
         assert_eq!(fs::read(&output).unwrap(), b"previous");
-    }
-
-    #[test]
-    fn writing_replaces_the_file_without_leaving_temporaries() {
-        let dir = temp_dir("atomic");
-        let path = dir.join("out.pdf");
-        write_atomically(&path, b"one").unwrap();
-        write_atomically(&path, b"two").unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"two");
-        let names: Vec<_> = fs::read_dir(&dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(names, ["out.pdf"]);
-        // 書けない場所なら、エラーになり一時ファイルも残らない。
-        assert!(write_atomically(&dir.join("missing/out.pdf"), b"x").is_err());
     }
 
     #[test]

@@ -3328,8 +3328,8 @@ mod tests {
         });
         editor.update_in(cx, |editor, _, cx| {
             assert!(
-                matches!(editor.soft_wrap_mode(cx), SoftWrap::None),
-                "soft wrap should be disabled initially",
+                matches!(editor.soft_wrap_mode(cx), SoftWrap::EditorWidth),
+                "soft wrap should be enabled initially",
             );
         });
 
@@ -3338,7 +3338,7 @@ mod tests {
 
         editor.update_in(cx, |editor, _, cx| {
             assert!(
-                matches!(editor.soft_wrap_mode(cx), SoftWrap::EditorWidth),
+                matches!(editor.soft_wrap_mode(cx), SoftWrap::None),
                 "toggling soft wrap while the search bar is focused should affect the searched editor",
             );
         });

@@ -10795,6 +10795,52 @@ async fn test_compare_selected_files(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+async fn test_images_to_export(cx: &mut gpui::TestAppContext) {
+    init_test_with_editor(cx);
+
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree(
+        "/root",
+        json!({ "1.png": "", "2.jpg": "", "note.txt": "", "images": {} }),
+    )
+    .await;
+    let project = Project::test(fs.clone(), ["/root".as_ref()], cx).await;
+    let window = cx.add_window(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
+    let workspace = window
+        .read_with(cx, |mw, _| mw.workspace().clone())
+        .unwrap();
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    let panel = workspace.update_in(cx, ProjectPanel::new);
+    cx.run_until_parked();
+    let images = |cx: &mut VisualTestContext| {
+        panel.read_with(cx, |panel, cx| {
+            panel.images_to_export(cx).map(|images| {
+                images
+                    .iter()
+                    .filter_map(|path| Some(path.file_name()?.to_str()?.to_string()))
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+
+    select_path(&panel, "root/images", cx);
+    assert_eq!(images(cx), None, "a folder is not an image");
+    select_path(&panel, "root/2.jpg", cx);
+    assert_eq!(images(cx), Some(vec!["2.jpg".to_string()]));
+
+    // Pages follow the order of the list, not the order of the selection.
+    select_path_with_mark(&panel, "root/2.jpg", cx);
+    select_path_with_mark(&panel, "root/1.png", cx);
+    assert_eq!(
+        images(cx),
+        Some(vec!["1.png".to_string(), "2.jpg".to_string()])
+    );
+
+    select_path_with_mark(&panel, "root/note.txt", cx);
+    assert_eq!(images(cx), None, "every selected file has to be an image");
+}
+
+#[gpui::test]
 async fn test_compare_files_context_menu(cx: &mut gpui::TestAppContext) {
     init_test_with_editor(cx);
 
